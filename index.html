@@ -1,0 +1,536 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Gama Route Engine | Dynamic Pathfinding</title>
+    
+    <!-- Fonts -->
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;600;800&family=JetBrains+Mono:wght@400;700&display=swap" rel="stylesheet">
+    
+    <!-- Tailwind CSS -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    
+    <!-- Tailwind Config for Cyber Theme -->
+    <script>
+        tailwind.config = {
+            theme: {
+                extend: {
+                    colors: {
+                        cyber: {
+                            bg: '#050505',
+                            panel: '#0a0a0a',
+                            border: '#222222',
+                            primary: '#00ffcc',
+                            secondary: '#ff0055',
+                            text: '#e0e0e0',
+                            dim: '#888888'
+                        }
+                    },
+                    fontFamily: {
+                        sans: ['Inter', 'sans-serif'],
+                        mono: ['JetBrains Mono', 'monospace'],
+                    }
+                }
+            }
+        }
+    </script>
+
+    <style>
+        body {
+            background-color: #050505;
+            color: #e0e0e0;
+            overflow-x: hidden;
+        }
+        
+        /* Glassmorphism & Cyber aesthetics */
+        .cyber-panel {
+            background: rgba(10, 10, 10, 0.8);
+            backdrop-filter: blur(12px);
+            border: 1px solid #222;
+            box-shadow: 0 10px 30px rgba(0,0,0,0.5);
+        }
+
+        .cyber-input {
+            background: #000;
+            border: 1px solid #333;
+            color: #00ffcc;
+            transition: all 0.2s;
+        }
+
+        .cyber-input:focus {
+            outline: none;
+            border-color: #00ffcc;
+            box-shadow: 0 0 15px rgba(0, 255, 204, 0.2);
+        }
+
+        .cyber-btn {
+            background: rgba(0, 255, 204, 0.1);
+            border: 1px solid #00ffcc;
+            color: #00ffcc;
+            transition: all 0.2s;
+            text-transform: uppercase;
+            letter-spacing: 1px;
+        }
+
+        .cyber-btn:hover {
+            background: #00ffcc;
+            color: #000;
+            box-shadow: 0 0 20px rgba(0, 255, 204, 0.4);
+        }
+
+        .cyber-btn-danger {
+            background: rgba(255, 0, 85, 0.1);
+            border: 1px solid #ff0055;
+            color: #ff0055;
+        }
+
+        .cyber-btn-danger:hover {
+            background: #ff0055;
+            color: #fff;
+            box-shadow: 0 0 20px rgba(255, 0, 85, 0.4);
+        }
+
+        /* Custom Scrollbar */
+        ::-webkit-scrollbar {
+            width: 6px;
+        }
+        ::-webkit-scrollbar-track {
+            background: #050505; 
+        }
+        ::-webkit-scrollbar-thumb {
+            background: #333; 
+            border-radius: 3px;
+        }
+        ::-webkit-scrollbar-thumb:hover {
+            background: #00ffcc; 
+        }
+
+        /* Scanline Overlay */
+        .scanlines {
+            position: fixed;
+            top: 0; left: 0; width: 100vw; height: 100vh;
+            background: linear-gradient(to bottom, rgba(255,255,255,0), rgba(255,255,255,0) 50%, rgba(0,0,0,0.1) 50%, rgba(0,0,0,0.1));
+            background-size: 100% 4px;
+            pointer-events: none;
+            z-index: 9999;
+            opacity: 0.3;
+        }
+    </style>
+</head>
+<body class="h-screen flex flex-col font-sans antialiased selection:bg-cyber-primary selection:text-black">
+    <div class="scanlines"></div>
+
+    <!-- Header -->
+    <header class="border-b border-cyber-border bg-cyber-bg py-4 px-6 flex justify-between items-center relative z-10">
+        <div>
+            <h1 class="text-2xl font-black tracking-tighter text-white">GAMA <span class="text-cyber-primary">MAP ROUTER</span></h1>
+            <p class="text-xs font-mono text-cyber-dim uppercase tracking-widest mt-1">SYS.DYNAMIC_PATHFINDING_V1</p>
+        </div>
+        <div class="flex items-center gap-3">
+            <span class="flex h-3 w-3 relative">
+              <span class="animate-ping absolute inline-flex h-full w-full rounded-full bg-cyber-primary opacity-75"></span>
+              <span class="relative inline-flex rounded-full h-3 w-3 bg-cyber-primary"></span>
+            </span>
+            <span class="font-mono text-xs text-cyber-primary" id="status-text">SYSTEM ONLINE</span>
+        </div>
+    </header>
+
+    <!-- Main Workspace -->
+    <main class="flex-1 flex flex-col md:flex-row overflow-hidden relative z-10 p-4 gap-4">
+        
+        <!-- Left Panel: Controls & List -->
+        <aside class="w-full md:w-96 flex flex-col gap-4">
+            
+            <!-- Input Panel -->
+            <div class="cyber-panel rounded-lg p-5">
+                <h2 class="text-sm font-bold uppercase tracking-wider mb-4 border-b border-cyber-border pb-2">Location Data Input</h2>
+                
+                <div class="mb-4">
+                    <label class="block text-xs font-mono text-cyber-dim mb-1">CURRENT LOCATION (START)</label>
+                    <div class="flex gap-2">
+                        <input type="text" id="start-grid" placeholder="Ex: G12" class="cyber-input w-full px-3 py-2 rounded font-mono text-sm uppercase" value="M15">
+                        <button id="btn-set-start" class="cyber-btn px-3 py-2 rounded font-bold text-xs">SET</button>
+                    </div>
+                </div>
+
+                <div>
+                    <label class="block text-xs font-mono text-cyber-dim mb-1">ADD TARGET GRID (TREASURE/QUEST)</label>
+                    <div class="flex gap-2">
+                        <input type="text" id="target-grid" placeholder="Ex: J14" class="cyber-input w-full px-3 py-2 rounded font-mono text-sm uppercase" autocomplete="off">
+                        <button id="btn-add-target" class="cyber-btn px-4 py-2 rounded font-bold text-xs">+</button>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Route List Panel -->
+            <div class="cyber-panel rounded-lg flex-1 flex flex-col overflow-hidden">
+                <div class="p-4 border-b border-cyber-border flex justify-between items-center bg-black/50">
+                    <h2 class="text-sm font-bold uppercase tracking-wider">Optimal Route</h2>
+                    <span class="text-xs font-mono bg-cyber-primary/20 text-cyber-primary px-2 py-1 rounded" id="target-count">0 TARGETS</span>
+                </div>
+                
+                <div class="p-4 flex-1 overflow-y-auto">
+                    <ul id="route-list" class="space-y-2 relative">
+                        <!-- Items injected by JS -->
+                        <div class="text-center text-cyber-dim font-mono text-xs mt-10">AWAITING TARGET DATA...</div>
+                    </ul>
+                </div>
+                
+                <div class="p-4 border-t border-cyber-border bg-black/50">
+                    <button id="btn-clear" class="cyber-btn-danger w-full py-2 rounded font-bold text-xs uppercase tracking-widest">Clear All Data</button>
+                </div>
+            </div>
+        </aside>
+
+        <!-- Right Panel: Visualizer (Canvas) -->
+        <section class="flex-1 cyber-panel rounded-lg relative overflow-hidden flex flex-col">
+            <div class="absolute top-4 left-4 z-10 bg-black/80 px-3 py-1 border border-cyber-primary/30 rounded font-mono text-xs text-cyber-primary backdrop-blur">
+                RADAR VISUALIZER // EUCLIDEAN DISTANCE
+            </div>
+            
+            <!-- Canvas Container -->
+            <div class="flex-1 w-full h-full relative" id="canvas-container">
+                <canvas id="radar-canvas" class="absolute top-0 left-0 w-full h-full"></canvas>
+            </div>
+        </section>
+
+    </main>
+
+    <!-- SYSTEM CORE: Vanilla JS Engine -->
+    <script>
+        /**
+         * GAMA ROUTE ENGINE
+         * Algoritmo de Pathfinding Dinâmico baseado no Problema do Caixeiro Viajante (Nearest Neighbor)
+         * Otimizado para execução Client-Side em memória.
+         */
+        class RouteEngine {
+            constructor() {
+                this.startPoint = this.parseGrid("M15"); // Default center
+                this.targets = [];
+                this.optimalRoute = [];
+                
+                // DOM Elements
+                this.inputStart = document.getElementById('start-grid');
+                this.inputTarget = document.getElementById('target-grid');
+                this.btnSetStart = document.getElementById('btn-set-start');
+                this.btnAddTarget = document.getElementById('btn-add-target');
+                this.btnClear = document.getElementById('btn-clear');
+                this.routeList = document.getElementById('route-list');
+                this.targetCount = document.getElementById('target-count');
+                
+                // Canvas Setup
+                this.canvas = document.getElementById('radar-canvas');
+                this.ctx = this.canvas.getContext('2d', { alpha: false });
+                this.container = document.getElementById('canvas-container');
+                
+                this.initBindings();
+                this.resizeCanvas();
+                window.addEventListener('resize', () => this.resizeCanvas());
+                
+                // Start Render Loop
+                this.render();
+            }
+
+            initBindings() {
+                this.btnSetStart.addEventListener('click', () => {
+                    const val = this.inputStart.value.trim();
+                    const parsed = this.parseGrid(val);
+                    if (parsed) {
+                        this.startPoint = parsed;
+                        this.recalculateRoute();
+                        this.log(`Start location updated to ${val.toUpperCase()}`);
+                    } else {
+                        this.log('ERROR: Invalid start grid format.', true);
+                    }
+                });
+
+                this.btnAddTarget.addEventListener('click', () => this.addTarget());
+                this.inputTarget.addEventListener('keypress', (e) => {
+                    if (e.key === 'Enter') this.addTarget();
+                });
+
+                this.btnClear.addEventListener('click', () => {
+                    this.targets = [];
+                    this.recalculateRoute();
+                    this.log('System memory cleared.');
+                });
+            }
+
+            // Regex para converter grids estilo "A1", "G14", "ZZ99" em coordenadas X,Y
+            parseGrid(gridStr) {
+                const clean = gridStr.toUpperCase().replace(/\s/g, '');
+                const match = clean.match(/^([A-Z]+)(\d+)$/);
+                if (!match) return null;
+
+                let x = 0;
+                const letters = match[1];
+                for (let i = 0; i < letters.length; i++) {
+                    x = x * 26 + (letters.charCodeAt(i) - 64);
+                }
+                const y = parseInt(match[2], 10);
+
+                return { label: clean, x: x, y: y, id: Date.now() + Math.random() };
+            }
+
+            addTarget() {
+                const val = this.inputTarget.value.trim();
+                if (!val) return;
+
+                const parsed = this.parseGrid(val);
+                if (parsed) {
+                    // Check duplicate
+                    if (this.targets.some(t => t.label === parsed.label)) {
+                        this.log(`Grid ${parsed.label} already in matrix.`, true);
+                        this.inputTarget.value = '';
+                        return;
+                    }
+
+                    this.targets.push(parsed);
+                    this.inputTarget.value = '';
+                    this.recalculateRoute();
+                    this.log(`Target ${parsed.label} acquired. Routing updated.`);
+                } else {
+                    this.log(`ERROR: Unrecognized format '${val}'. Use Letter+Number (e.g. G14)`, true);
+                }
+            }
+
+            removeTarget(id) {
+                this.targets = this.targets.filter(t => t.id !== id);
+                this.recalculateRoute();
+            }
+
+            // Matemática: Distância Euclidiana Pura
+            getDistance(p1, p2) {
+                return Math.sqrt(Math.pow(p2.x - p1.x, 2) + Math.pow(p2.y - p1.y, 2));
+            }
+
+            // Algoritmo Vizinho Mais Próximo (Nearest Neighbor TSP Heuristic)
+            recalculateRoute() {
+                if (this.targets.length === 0) {
+                    this.optimalRoute = [];
+                    this.updateUI();
+                    return;
+                }
+
+                let unvisited = [...this.targets];
+                let current = this.startPoint;
+                this.optimalRoute = [];
+
+                while (unvisited.length > 0) {
+                    let nearestIdx = 0;
+                    let minDistance = Infinity;
+
+                    for (let i = 0; i < unvisited.length; i++) {
+                        const dist = this.getDistance(current, unvisited[i]);
+                        if (dist < minDistance) {
+                            minDistance = dist;
+                            nearestIdx = i;
+                        }
+                    }
+
+                    const nextHop = unvisited.splice(nearestIdx, 1)[0];
+                    // Save distance info for UI
+                    nextHop.distanceFromLast = minDistance;
+                    this.optimalRoute.push(nextHop);
+                    current = nextHop;
+                }
+
+                this.updateUI();
+            }
+
+            updateUI() {
+                this.targetCount.innerText = `${this.targets.length} TARGETS`;
+                
+                if (this.optimalRoute.length === 0) {
+                    this.routeList.innerHTML = '<div class="text-center text-cyber-dim font-mono text-xs mt-10">AWAITING TARGET DATA...</div>';
+                    return;
+                }
+
+                this.routeList.innerHTML = '';
+                
+                // Add Start Node to UI
+                this.routeList.innerHTML += `
+                    <div class="p-3 border border-cyber-border rounded bg-cyber-primary/10 flex items-center relative z-10">
+                        <div class="w-8 h-8 rounded bg-cyber-primary flex items-center justify-center text-black font-bold font-mono text-xs mr-3">00</div>
+                        <div class="flex-1">
+                            <div class="font-mono text-sm text-cyber-primary font-bold">START: ${this.startPoint.label}</div>
+                            <div class="text-[10px] text-cyber-dim uppercase">Current Location</div>
+                        </div>
+                    </div>
+                `;
+
+                // Add Path Nodes
+                this.optimalRoute.forEach((node, index) => {
+                    const li = document.createElement('div');
+                    li.className = "p-3 border border-cyber-border rounded bg-black/50 flex items-center relative mt-2 group hover:border-cyber-primary/50 transition-colors";
+                    
+                    // Connecting line simulation via CSS
+                    li.innerHTML = `
+                        <div class="absolute -top-3 left-4 w-px h-3 bg-cyber-border group-hover:bg-cyber-primary/50"></div>
+                        <div class="w-8 h-8 rounded border border-cyber-border bg-black flex items-center justify-center text-white font-mono text-xs mr-3 shadow-[0_0_10px_rgba(0,0,0,0.5)] group-hover:border-cyber-primary transition-colors">
+                            ${String(index + 1).padStart(2, '0')}
+                        </div>
+                        <div class="flex-1">
+                            <div class="font-mono text-sm font-bold text-white tracking-widest">${node.label}</div>
+                            <div class="text-[10px] text-cyber-dim font-mono">DIST: ${node.distanceFromLast.toFixed(2)} UNITS</div>
+                        </div>
+                        <button class="delete-btn text-cyber-dim hover:text-cyber-secondary p-2 transition-colors">
+                            <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12"></path></svg>
+                        </button>
+                    `;
+
+                    li.querySelector('.delete-btn').addEventListener('click', () => this.removeTarget(node.id));
+                    this.routeList.appendChild(li);
+                });
+            }
+
+            log(msg, isError = false) {
+                const status = document.getElementById('status-text');
+                status.innerText = msg;
+                status.className = `font-mono text-xs ${isError ? 'text-cyber-secondary' : 'text-cyber-primary'}`;
+                setTimeout(() => {
+                    status.innerText = 'SYSTEM ONLINE';
+                    status.className = 'font-mono text-xs text-cyber-primary';
+                }, 3000);
+            }
+
+            // ======== CANVAS RENDER ENGINE ========
+            resizeCanvas() {
+                const rect = this.container.getBoundingClientRect();
+                // Suporte a High-DPI (Retina)
+                const dpr = window.devicePixelRatio || 1;
+                this.canvas.width = rect.width * dpr;
+                this.canvas.height = rect.height * dpr;
+                this.ctx.scale(dpr, dpr);
+                this.width = rect.width;
+                this.height = rect.height;
+            }
+
+            render() {
+                const ctx = this.ctx;
+                
+                // Clear Background
+                ctx.fillStyle = '#050505';
+                ctx.fillRect(0, 0, this.width, this.height);
+
+                // Draw Radar Grid
+                ctx.strokeStyle = '#111111';
+                ctx.lineWidth = 1;
+                const gridSize = 40;
+                for(let x = 0; x < this.width; x += gridSize) {
+                    ctx.beginPath(); ctx.moveTo(x, 0); ctx.lineTo(x, this.height); ctx.stroke();
+                }
+                for(let y = 0; y < this.height; y += gridSize) {
+                    ctx.beginPath(); ctx.moveTo(0, y); ctx.lineTo(this.width, y); ctx.stroke();
+                }
+
+                // Determine bounds to center the map
+                let minX = this.startPoint.x, maxX = this.startPoint.x;
+                let minY = this.startPoint.y, maxY = this.startPoint.y;
+
+                this.targets.forEach(t => {
+                    if (t.x < minX) minX = t.x;
+                    if (t.x > maxX) maxX = t.x;
+                    if (t.y < minY) minY = t.y;
+                    if (t.y > maxY) maxY = t.y;
+                });
+
+                // Calculate scale and padding
+                const padding = 60;
+                const rangeX = Math.max(maxX - minX, 10); // Evita zoom infinito se houver só 1 ponto
+                const rangeY = Math.max(maxY - minY, 10);
+                
+                const scaleX = (this.width - padding * 2) / rangeX;
+                const scaleY = (this.height - padding * 2) / rangeY;
+                const scale = Math.min(scaleX, scaleY);
+
+                // Helper to map grid coordinates to canvas pixels
+                const mapToCanvas = (gridP) => {
+                    return {
+                        x: padding + (gridP.x - minX) * scale + ((this.width - padding*2) - (rangeX * scale))/2,
+                        y: padding + (gridP.y - minY) * scale + ((this.height - padding*2) - (rangeY * scale))/2
+                    };
+                };
+
+                // Draw Path Lines
+                if (this.optimalRoute.length > 0) {
+                    ctx.beginPath();
+                    const startPx = mapToCanvas(this.startPoint);
+                    ctx.moveTo(startPx.x, startPx.y);
+                    
+                    this.optimalRoute.forEach(node => {
+                        const px = mapToCanvas(node);
+                        ctx.lineTo(px.x, px.y);
+                    });
+                    
+                    ctx.strokeStyle = 'rgba(0, 255, 204, 0.4)';
+                    ctx.lineWidth = 2;
+                    ctx.stroke();
+                    
+                    // Draw animated pulse on lines (simulated via dashed offset based on time)
+                    ctx.beginPath();
+                    ctx.moveTo(startPx.x, startPx.y);
+                    this.optimalRoute.forEach(node => {
+                        const px = mapToCanvas(node);
+                        ctx.lineTo(px.x, px.y);
+                    });
+                    ctx.strokeStyle = '#00ffcc';
+                    ctx.lineWidth = 2;
+                    ctx.setLineDash([10, 20]);
+                    ctx.lineDashOffset = -(performance.now() / 30);
+                    ctx.stroke();
+                    ctx.setLineDash([]); // reset
+                }
+
+                // Draw Nodes
+                const allNodes = [this.startPoint, ...this.optimalRoute];
+                
+                allNodes.forEach((node, idx) => {
+                    const isStart = idx === 0;
+                    const px = mapToCanvas(node);
+                    
+                    // Node Glow
+                    const gradient = ctx.createRadialGradient(px.x, px.y, 0, px.x, px.y, 20);
+                    gradient.addColorStop(0, isStart ? 'rgba(0,255,204,0.8)' : 'rgba(255,0,85,0.8)');
+                    gradient.addColorStop(1, 'rgba(0,0,0,0)');
+                    ctx.fillStyle = gradient;
+                    ctx.beginPath();
+                    ctx.arc(px.x, px.y, 20, 0, Math.PI * 2);
+                    ctx.fill();
+
+                    // Node Core
+                    ctx.fillStyle = isStart ? '#00ffcc' : '#ff0055';
+                    ctx.beginPath();
+                    ctx.arc(px.x, px.y, 4, 0, Math.PI * 2);
+                    ctx.fill();
+                    
+                    // Node Label Box
+                    ctx.fillStyle = 'rgba(0,0,0,0.8)';
+                    ctx.strokeStyle = isStart ? '#00ffcc' : '#ff0055';
+                    ctx.lineWidth = 1;
+                    const labelW = 40;
+                    const labelH = 20;
+                    ctx.fillRect(px.x + 10, px.y - 10, labelW, labelH);
+                    ctx.strokeRect(px.x + 10, px.y - 10, labelW, labelH);
+                    
+                    // Node Label Text
+                    ctx.fillStyle = '#fff';
+                    ctx.font = '10px "JetBrains Mono", monospace';
+                    ctx.textAlign = 'center';
+                    ctx.textBaseline = 'middle';
+                    ctx.fillText(node.label, px.x + 10 + labelW/2, px.y - 10 + labelH/2);
+                });
+
+                // Loop
+                requestAnimationFrame(() => this.render());
+            }
+        }
+
+        // Initialize Engine
+        window.addEventListener('DOMContentLoaded', () => {
+            window.GamaRouter = new RouteEngine();
+        });
+    </script>
+</body>
+</html>
